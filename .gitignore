@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.env
+.DS_Store
+.gradle/
+build/
+app/build/
+local.properties
+*.jks
+*.keystore
+*.apk
+docs/*.mp4
+.idea/
+*.iml
