@@ -4,6 +4,7 @@
 
 - **Download Installable Android APK (Signed Release v1.0.0):** [`SeekerFlow-v1.0.0.apk`](https://github.com/yaka612-jpg/seekerflow/releases/latest/download/SeekerFlow-v1.0.0.apk)
 - **Live CoinGecko Quant Backend Proxy & Showcase:** [`https://seekerflow.onrender.com`](https://seekerflow.onrender.com)
+- **Demo Video (96s, Real Android Emulator + Official MWA FakeWallet):** [`https://youtu.be/10u89kSTZZo`](https://youtu.be/10u89kSTZZo)
 - **Security Guarantee:** **Zero WebViews, zero PWAs, and zero API keys bundled inside the APK** (verified via `strings` audit on `classes*.dex`).
 
 ---
