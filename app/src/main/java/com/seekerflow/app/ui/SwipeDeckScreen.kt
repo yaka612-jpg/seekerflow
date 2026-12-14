@@ -24,9 +24,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -36,12 +39,17 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,6 +61,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -70,17 +79,21 @@ fun SwipeDeckScreen(
     onPass: () -> Unit,
     onSwipeIn: () -> Unit,
     onRefresh: () -> Unit,
+    onIntercept: (String) -> Unit,
 ) {
+    var showInterceptDialog by remember { mutableStateOf(false) }
+    val clipboardManager = LocalClipboardManager.current
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // Stake Mode Selector Row
+        // Stake Mode Selector + Quick Share/Paste Intercept Pill
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             StakeMode.entries.forEach { mode ->
@@ -91,7 +104,7 @@ fun SwipeDeckScreen(
                     label = {
                         Text(
                             text = mode.label,
-                            fontSize = 12.sp,
+                            fontSize = 11.sp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                         )
                     },
@@ -108,6 +121,32 @@ fun SwipeDeckScreen(
                         selectedBorderColor = SeekerColors.SolanaGreen,
                     ),
                 )
+            }
+            Spacer(Modifier.weight(1f))
+            Surface(
+                onClick = { showInterceptDialog = true },
+                shape = RoundedCornerShape(10.dp),
+                color = SeekerColors.CyanAccent.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, SeekerColors.CyanAccent.copy(alpha = 0.5f)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        Icons.Rounded.Search,
+                        contentDescription = "Intercept Token",
+                        tint = SeekerColors.CyanAccent,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        text = if (state.isIntercepting) "..." else "CA",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = SeekerColors.CyanAccent,
+                    )
+                }
             }
         }
 
@@ -272,6 +311,76 @@ fun SwipeDeckScreen(
             }
         }
     }
+
+    if (showInterceptDialog) {
+        var queryDraft by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showInterceptDialog = false },
+            containerColor = SeekerColors.SurfaceCard,
+            title = { Text("Share-Sheet & CA Intercept", color = SeekerColors.TextPrimary, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Highlight any CA, GeckoTerminal link, or \$TICKER in X / Telegram and tap Share → SeekerFlow, or paste below for instant CoinGecko & Clone Shield audit.",
+                        fontSize = 12.sp,
+                        color = SeekerColors.TextMuted,
+                    )
+                    OutlinedTextField(
+                        value = queryDraft,
+                        onValueChange = { queryDraft = it },
+                        singleLine = true,
+                        label = { Text("Mint CA, URL, or \$TICKER") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedButton(
+                            onClick = {
+                                clipboardManager.getText()?.text?.let { queryDraft = it.trim() }
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Icon(Icons.Rounded.ContentPaste, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Paste", fontSize = 11.sp)
+                        }
+                        listOf("\$BONK", "\$WIF", "\$POPCAT").forEach { preset ->
+                            Surface(
+                                onClick = { queryDraft = preset },
+                                shape = RoundedCornerShape(8.dp),
+                                color = SeekerColors.SurfaceElevated,
+                                border = BorderStroke(1.dp, SeekerColors.BorderSubtle),
+                            ) {
+                                Text(
+                                    text = preset,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                    fontSize = 11.sp,
+                                    color = SeekerColors.SolanaGreen,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = queryDraft.trim().isNotEmpty(),
+                    onClick = {
+                        val q = queryDraft.trim()
+                        showInterceptDialog = false
+                        onIntercept(q)
+                    },
+                ) {
+                    Text("Audit & Load", color = SeekerColors.SolanaGreen, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showInterceptDialog = false }) {
+                    Text("Cancel", color = SeekerColors.TextMuted)
+                }
+            },
+        )
+    }
 }
 
 @Composable
@@ -333,6 +442,20 @@ private fun PoolQuantCard(
                                     fontWeight = FontWeight.SemiBold,
                                     color = Color(0xFFD8B4FE),
                                 )
+                            }
+                            if (card.isIntercepted) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = SeekerColors.CyanAccent.copy(alpha = 0.18f),
+                                ) {
+                                    Text(
+                                        text = "SHARED",
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = SeekerColors.CyanAccent,
+                                    )
+                                }
                             }
                         }
                         Text(
@@ -438,7 +561,7 @@ private fun PoolQuantCard(
                     )
                 }
 
-                if (card.washFlag || card.honeypotRisk) {
+                if (card.cloneWarning || card.washFlag || card.honeypotRisk) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = SeekerColors.DangerRed.copy(alpha = 0.14f),
@@ -452,7 +575,11 @@ private fun PoolQuantCard(
                         ) {
                             Icon(Icons.Rounded.Warning, contentDescription = null, tint = SeekerColors.DangerRed, modifier = Modifier.size(16.dp))
                             Text(
-                                text = if (card.honeypotRisk) "High risk: zero 1h sells detected" else "Elevated volume/TVL velocity — wash-trade caution",
+                                text = when {
+                                    card.cloneWarning && card.cloneDetail.isNotEmpty() -> card.cloneDetail
+                                    card.honeypotRisk -> "High risk: zero 1h sells detected"
+                                    else -> "Elevated volume/TVL velocity — wash-trade caution"
+                                },
                                 fontSize = 11.sp,
                                 color = SeekerColors.DangerRed,
                                 fontWeight = FontWeight.SemiBold,

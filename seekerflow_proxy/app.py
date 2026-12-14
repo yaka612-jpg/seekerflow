@@ -75,14 +75,14 @@ def _render_landing_html(config: Config, deck: dict[str, Any]) -> str:
     <h1>SeekerFlow</h1>
     <p class="sub"><strong>Swipe In. Sweep Out.</strong> — Native Kotlin + Jetpack Compose Android app for Solana Seeker with Mobile Wallet Adapter (MWA 2.0), Half-Kelly long-tail micro-entry sizing, and 1-tap SPL dust &amp; rent-reclaim batch sweeping.</p>
     <div class="cta-row">
-      <a class="btn btn-primary" href="https://github.com/yaka612-jpg/seekerflow/releases/latest/download/SeekerFlow-v1.0.0.apk">⬇ Download Android APK (v{__version__})</a>
+      <a class="btn btn-primary" href="https://github.com/yaka612-jpg/seekerflow/releases/latest/download/SeekerFlow-v1.1.0.apk">⬇ Download Android APK (v{__version__})</a>
       <a class="btn btn-secondary" href="https://github.com/yaka612-jpg/seekerflow">GitHub Source (Kotlin + Compose)</a>
       <a class="btn btn-secondary" href="/api/deck">Live /api/deck JSON</a>
     </div>
     <div class="grid">
       <div class="card">
-        <h3>Tab 1 · Swipe In (MWA Micro-Entry)</h3>
-        <p>Tinder-style gesture deck powered by CoinGecko trending Solana pools with 4-Factor Safety Score, 24h sparklines, and Fractional Half-Kelly stake sizing.</p>
+        <h3>Tab 1 · Swipe In &amp; Share-Sheet Intercept</h3>
+        <p>Tinder-style gesture deck plus native Android Share Sheet (<code>ACTION_SEND</code>) &amp; Clone Shield (<code>POST /api/intercept</code>) — share any CA or $TICKER from X/Telegram for instant CoinGecko safety &amp; Half-Kelly MWA entry.</p>
       </div>
       <div class="card">
         <h3>Tab 2 · Sweep Out (Rent Reclaim)</h3>
@@ -179,6 +179,9 @@ def make_handler(config: Config, cg_client: CoinGeckoClient):
                 return
 
             try:
+                if path == "/api/intercept":
+                    self._handle_intercept(body)
+                    return
                 if path == "/api/wallet/scan":
                     self._handle_wallet_scan(body)
                     return
@@ -196,6 +199,12 @@ def make_handler(config: Config, cg_client: CoinGeckoClient):
                 self._send_json({"error": str(e)}, status=HTTPStatus.BAD_REQUEST)
             except Exception as e:
                 self._send_json({"error": str(e)}, status=HTTPStatus.INTERNAL_SERVER_ERROR)
+
+        def _handle_intercept(self, body: dict[str, Any]) -> None:
+            query = str(body.get("query") or body.get("text") or "").strip()
+            if not query:
+                raise ValueError("Missing query text")
+            self._send_json(cg_client.intercept_token(query))
 
         def _handle_wallet_scan(self, body: dict[str, Any]) -> None:
             wallet = str(body.get("wallet") or "").strip()

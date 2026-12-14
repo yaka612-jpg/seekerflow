@@ -2,10 +2,14 @@
 
 > **100% Native Android (`Kotlin + Jetpack Compose + Material 3`) Solana Seeker App** uniting Tinder-style **Half-Kelly long-tail pool discovery (`Swipe In`)** with a **1-tap SPL dust, trap-filtering & rent-reclaim batch sweeper (`Sweep Out`)**, powered by **Solana Mobile Wallet Adapter (MWA 2.0)** and **CoinGecko / GeckoTerminal** real-time Solana onchain data.
 
-- **Download Installable Android APK (Signed Release v1.0.0):** [`SeekerFlow-v1.0.0.apk`](https://github.com/yaka612-jpg/seekerflow/releases/latest/download/SeekerFlow-v1.0.0.apk)
+- **Download Installable Android APK (Signed Release v1.1.0):** [`SeekerFlow-v1.1.0.apk`](https://github.com/yaka612-jpg/seekerflow/releases/latest/download/SeekerFlow-v1.1.0.apk) *(alias [`SeekerFlow-v1.0.0.apk`](https://github.com/yaka612-jpg/seekerflow/releases/latest/download/SeekerFlow-v1.0.0.apk) also serves v1.1.0)*
 - **Live CoinGecko Quant Backend Proxy & Showcase:** [`https://seekerflow.onrender.com`](https://seekerflow.onrender.com)
 - **Demo Video (121s, 1080p Split-Screen Live Android Emulator + Official MWA FakeWallet):** [`https://youtu.be/tdOHNvvsyxs`](https://youtu.be/tdOHNvvsyxs)
 - **Security Guarantee:** **Zero WebViews, zero PWAs, and zero API keys bundled inside the APK** (verified via `strings` audit on `classes*.dex`).
+
+### New in v1.1.0 — Native Android System Share-Sheet (`ACTION_SEND`) Intercept & Clone Shield
+- **Share from X / Telegram / Discord / Chrome → SeekerFlow:** `MainActivity` registers `android.intent.action.SEND` (`text/plain`, `launchMode="singleTop"`). Highlight any Solana mint CA, GeckoTerminal/DexScreener pool URL, or `$TICKER` in any mobile app and tap **Share → Audit & Swipe In** to launch straight into a live CoinGecko Safety & Half-Kelly card (or tap the in-app **`🔍 CA`** clipboard pill).
+- **Clone Shield (`POST /api/intercept`):** Compares the intercepted mint's pool reserve depth against the canonical Solana pool for the same ticker via CoinGecko Onchain Search. Copycat/vampire mints (`canonical TVL >= 5×` and `>= $25k`) are automatically capped at `28/100` (`HIGH_RISK`) with a red in-card alert before MWA signing.
 
 ---
 

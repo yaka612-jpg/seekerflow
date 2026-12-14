@@ -52,41 +52,45 @@ class ApiClient(initialBaseUrl: String) {
         }
     }
 
+    private fun parsePoolCard(c: JSONObject, forceIntercepted: Boolean = false): PoolCard {
+        val sparkArr = c.optJSONArray("sparkline_24h") ?: JSONArray()
+        val spark = List(sparkArr.length()) { idx -> sparkArr.optDouble(idx, 0.0) }
+        return PoolCard(
+            poolAddress = c.optString("pool_address"),
+            tokenMint = c.optString("token_mint"),
+            symbol = c.optString("symbol"),
+            name = c.optString("name"),
+            dex = c.optString("dex"),
+            priceUsd = c.optDouble("price_usd", 0.0),
+            reserveUsd = c.optDouble("reserve_usd", 0.0),
+            volume24hUsd = c.optDouble("volume_24h_usd", 0.0),
+            priceChange1hPct = c.optDouble("price_change_1h_pct", 0.0),
+            priceChange24hPct = c.optDouble("price_change_24h_pct", 0.0),
+            buys1h = c.optInt("buys_1h", 0),
+            sells1h = c.optInt("sells_1h", 0),
+            safetyScore = c.optInt("safety_score", 50),
+            riskTier = c.optString("risk_tier", "MODERATE"),
+            washFlag = c.optBoolean("wash_flag", false),
+            honeypotRisk = c.optBoolean("honeypot_risk", false),
+            halfKellyUsd = c.optDouble("half_kelly_usd", 25.0),
+            recommendedPresetUsd = c.optInt("recommended_preset_usd", 25),
+            estImpactBps = c.optDouble("est_impact_bps", 30.0),
+            estImpactBps10 = c.optDouble("est_impact_bps_10", 28.0),
+            estImpactBps25 = c.optDouble("est_impact_bps_25", 32.0),
+            estImpactBps50 = c.optDouble("est_impact_bps_50", 38.0),
+            sparkline24h = spark,
+            isIntercepted = forceIntercepted || c.optBoolean("is_intercepted", false),
+            cloneWarning = c.optBoolean("clone_warning", false),
+            cloneDetail = c.optString("clone_detail", ""),
+        )
+    }
+
     suspend fun fetchDeck(): DeckResponse = withContext(Dispatchers.IO) {
         val json = requestJson("GET", "/api/deck")
         val cardsArr = json.optJSONArray("cards") ?: JSONArray()
         val cards = mutableListOf<PoolCard>()
         for (i in 0 until cardsArr.length()) {
-            val c = cardsArr.getJSONObject(i)
-            val sparkArr = c.optJSONArray("sparkline_24h") ?: JSONArray()
-            val spark = List(sparkArr.length()) { idx -> sparkArr.optDouble(idx, 0.0) }
-            cards.add(
-                PoolCard(
-                    poolAddress = c.optString("pool_address"),
-                    tokenMint = c.optString("token_mint"),
-                    symbol = c.optString("symbol"),
-                    name = c.optString("name"),
-                    dex = c.optString("dex"),
-                    priceUsd = c.optDouble("price_usd", 0.0),
-                    reserveUsd = c.optDouble("reserve_usd", 0.0),
-                    volume24hUsd = c.optDouble("volume_24h_usd", 0.0),
-                    priceChange1hPct = c.optDouble("price_change_1h_pct", 0.0),
-                    priceChange24hPct = c.optDouble("price_change_24h_pct", 0.0),
-                    buys1h = c.optInt("buys_1h", 0),
-                    sells1h = c.optInt("sells_1h", 0),
-                    safetyScore = c.optInt("safety_score", 50),
-                    riskTier = c.optString("risk_tier", "MODERATE"),
-                    washFlag = c.optBoolean("wash_flag", false),
-                    honeypotRisk = c.optBoolean("honeypot_risk", false),
-                    halfKellyUsd = c.optDouble("half_kelly_usd", 25.0),
-                    recommendedPresetUsd = c.optInt("recommended_preset_usd", 25),
-                    estImpactBps = c.optDouble("est_impact_bps", 30.0),
-                    estImpactBps10 = c.optDouble("est_impact_bps_10", 28.0),
-                    estImpactBps25 = c.optDouble("est_impact_bps_25", 32.0),
-                    estImpactBps50 = c.optDouble("est_impact_bps_50", 38.0),
-                    sparkline24h = spark,
-                )
-            )
+            cards.add(parsePoolCard(cardsArr.getJSONObject(i)))
         }
         DeckResponse(
             source = json.optString("source", "coingecko"),
@@ -94,6 +98,12 @@ class ApiClient(initialBaseUrl: String) {
             cards = cards,
             attribution = json.optString("attribution", "Market data powered by CoinGecko & GeckoTerminal"),
         )
+    }
+
+    suspend fun interceptQuery(rawText: String): PoolCard = withContext(Dispatchers.IO) {
+        val req = JSONObject().put("query", rawText)
+        val json = requestJson("POST", "/api/intercept", req)
+        parsePoolCard(json.getJSONObject("card"), forceIntercepted = true)
     }
 
     suspend fun scanWallet(

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 import urllib.error
 import urllib.parse
@@ -113,6 +114,48 @@ DEMO_DUST_MINTS = [
     ("EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm", "WIF", "dogwifhat", 3.2),
 ]
 
+_BASE_SKIP_MINTS = {
+    "So11111111111111111111111111111111111111112",
+    "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+    "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
+}
+
+_STOP_WORDS = {
+    "CHECK", "THIS", "TOKEN", "SOLANA", "APING", "BUY", "SELL", "ON", "THE",
+    "NOW", "FAST", "LOOK", "AT", "NEW", "POOL", "PUMP", "FUN", "HTTP", "HTTPS",
+    "WWW", "COM", "SOL", "INTO", "RIGHT", "ALPHA",
+}
+
+
+def parse_intercept_query(raw_text: str) -> tuple[str, str]:
+    """Extract (match_type, target) from shared Android text, URL, CA, or $TICKER."""
+    text = (raw_text or "").strip()[:1000]
+    if not text:
+        raise ValueError("No valid Solana mint, pool URL, or ticker found")
+
+    pool_match = re.search(r"/solana/pools/([1-9A-HJ-NP-Za-km-z]{32,44})", text)
+    if pool_match:
+        return ("pool", pool_match.group(1))
+
+    addrs = re.findall(r"\b([1-9A-HJ-NP-Za-km-z]{32,44})\b", text)
+    if addrs:
+        preferred = [a for a in addrs if a not in _BASE_SKIP_MINTS]
+        return ("mint", preferred[0] if preferred else addrs[0])
+
+    cashtag = re.search(r"\$([A-Za-z0-9]{2,12})\b", text)
+    if cashtag:
+        return ("ticker", cashtag.group(1).upper())
+
+    cleaned = re.sub(r"https?://\S+", " ", text)
+    words = re.findall(r"\b([A-Za-z][A-Za-z0-9]{1,15})\b", cleaned)
+    filtered = [w.upper() for w in words if w.upper() not in _STOP_WORDS]
+    if filtered:
+        return ("ticker", filtered[0])
+    if words:
+        return ("ticker", words[0].upper())
+
+    raise ValueError("No valid Solana mint, pool URL, or ticker found")
+
 
 class CoinGeckoClient:
     def __init__(self, config: Config) -> None:
@@ -205,7 +248,12 @@ class CoinGeckoClient:
         except Exception:
             return 24.0
 
-    def _normalize_pool_item(self, item: dict[str, Any], included_map: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
+    def _normalize_pool_item(
+        self,
+        item: dict[str, Any],
+        included_map: dict[str, dict[str, Any]],
+        relax_min_filters: bool = False,
+    ) -> dict[str, Any] | None:
         attrs = item.get("attributes") or {}
         rels = item.get("relationships") or {}
         base_id = ((rels.get("base_token") or {}).get("data") or {}).get("id", "")
@@ -213,12 +261,7 @@ class CoinGeckoClient:
         token_mint = base_id.split("_", 1)[1] if "_" in base_id else base_id
 
         # Skip wrapped SOL / pure stablecoins as base token so the deck highlights long-tail tokens
-        skip_mints = {
-            "So11111111111111111111111111111111111111112",
-            "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
-            "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
-        }
-        if not token_mint or token_mint in skip_mints:
+        if not token_mint or (not relax_min_filters and token_mint in _BASE_SKIP_MINTS):
             return None
 
         reserve_usd = float(attrs.get("reserve_in_usd") or 0.0)
@@ -227,8 +270,10 @@ class CoinGeckoClient:
         vol_1h = float(vol_usd.get("h1") or 0.0)
         price_usd = float(attrs.get("base_token_price_usd") or 0.0)
 
-        # Filter spam/zero-volume pools
-        if price_usd <= 0 or reserve_usd < 5000.0 or vol_24h < 1000.0:
+        # Filter spam/zero-volume pools unless explicitly auditing an intercepted target
+        if price_usd <= 0:
+            return None
+        if not relax_min_filters and (reserve_usd < 5000.0 or vol_24h < 1000.0):
             return None
 
         name_raw = str(attrs.get("name") or "TOKEN / SOL")
@@ -379,3 +424,145 @@ class CoinGeckoClient:
         except Exception:
             pass
         return self._cache_set(cache_key, out)
+
+    def _enrich_sparkline_ohlcv(self, card: dict[str, Any]) -> None:
+        try:
+            ohlcv, _ = self._onchain_get(
+                f"/networks/solana/pools/{card['pool_address']}/ohlcv/hour?aggregate=1&limit=24"
+            )
+            rows = (
+                ohlcv.get("data", {})
+                .get("attributes", {})
+                .get("ohlcv_list", [])
+            )
+            if rows and len(rows) >= 6:
+                closes = [float(r[4]) for r in reversed(rows) if len(r) >= 5 and float(r[4]) > 0]
+                if len(closes) >= 6:
+                    card["sparkline_24h"] = closes
+        except Exception:
+            pass
+
+    def intercept_token(self, raw_text: str) -> dict[str, Any]:
+        """Resolve a shared Solana mint, pool URL, or $TICKER and run Clone Shield."""
+        match_type, target = parse_intercept_query(raw_text)
+        cache_key = f"intercept:{match_type}:{target}"
+        cached = self._cache_get(cache_key)
+        if cached is not None:
+            return cached
+
+        source = "cached_fallback"
+        candidates: list[dict[str, Any]] = []
+        sibling_pools: list[dict[str, Any]] = []
+
+        try:
+            if match_type == "pool":
+                payload, source = self._onchain_get(
+                    f"/networks/solana/pools/{urllib.parse.quote(target)}?include=base_token"
+                )
+                included_map = {inc.get("id", ""): inc for inc in (payload.get("included") or [])}
+                data_obj = payload.get("data")
+                items = [data_obj] if isinstance(data_obj, dict) else (data_obj or [])
+            elif match_type == "mint":
+                payload, source = self._onchain_get(
+                    f"/networks/solana/tokens/{urllib.parse.quote(target)}/pools?include=base_token&page=1"
+                )
+                included_map = {inc.get("id", ""): inc for inc in (payload.get("included") or [])}
+                items = payload.get("data") or []
+            else:
+                payload, source = self._onchain_get(
+                    f"/search/pools?query={urllib.parse.quote(target)}&network=solana&include=base_token&page=1"
+                )
+                included_map = {inc.get("id", ""): inc for inc in (payload.get("included") or [])}
+                items = payload.get("data") or []
+
+            for item in items:
+                parsed = self._normalize_pool_item(item, included_map, relax_min_filters=True)
+                if parsed:
+                    candidates.append(parsed)
+            if match_type == "ticker":
+                sibling_pools = list(candidates)
+        except Exception:
+            pass
+
+        card: dict[str, Any] | None = None
+        if candidates:
+            if match_type == "ticker":
+                exact = [c for c in candidates if c["symbol"].upper() == target.upper()]
+                pool_list = exact if exact else candidates
+                pool_list.sort(key=lambda c: -c["reserve_usd"])
+                card = dict(pool_list[0])
+            else:
+                candidates.sort(key=lambda c: -c["reserve_usd"])
+                card = dict(candidates[0])
+        else:
+            # Deterministic fallback against curated Solana pools
+            for fb in _FALLBACK_POOLS:
+                if (
+                    (match_type == "pool" and fb["pool_address"] == target)
+                    or (match_type == "mint" and fb["token_mint"] == target)
+                    or (match_type == "ticker" and fb["symbol"].upper() == target.upper())
+                ):
+                    quant = compute_pool_quant(fb)
+                    spark = build_sparkline_24h(
+                        fb["price_usd"],
+                        fb["price_change_24h_pct"],
+                        fb["price_change_6h_pct"],
+                        fb["price_change_1h_pct"],
+                        fb["price_change_5m_pct"],
+                    )
+                    card = {**fb, **quant, "sparkline_24h": spark}
+                    source = "cached_fallback"
+                    break
+
+        if card is None:
+            raise ValueError(f"No live Solana pool found for '{target}'")
+
+        # Clone Shield: compare inspected mint against deepest canonical Solana pool for same symbol
+        if match_type in ("pool", "mint") and not sibling_pools:
+            try:
+                search_payload, _ = self._onchain_get(
+                    f"/search/pools?query={urllib.parse.quote(card['symbol'])}&network=solana&include=base_token&page=1"
+                )
+                inc_map = {inc.get("id", ""): inc for inc in (search_payload.get("included") or [])}
+                for item in search_payload.get("data") or []:
+                    parsed = self._normalize_pool_item(item, inc_map, relax_min_filters=True)
+                    if parsed:
+                        sibling_pools.append(parsed)
+            except Exception:
+                pass
+
+        same_sym = [p for p in sibling_pools if p["symbol"].upper() == card["symbol"].upper()]
+        clone_warning = False
+        clone_detail = f"Clone Shield passed: Primary {card['symbol']} liquidity pool verified."
+        if same_sym:
+            canonical = max(same_sym, key=lambda p: p["reserve_usd"])
+            canonical_reserve = float(canonical["reserve_usd"])
+            if (
+                canonical["token_mint"] != card["token_mint"]
+                and canonical_reserve >= max(25_000.0, float(card["reserve_usd"]) * 5.0)
+            ):
+                clone_warning = True
+                clone_detail = (
+                    f"Clone Shield: Copycat {card['symbol']} mint! "
+                    f"Canonical pool has ${canonical_reserve:,.0f} TVL."
+                )
+                card["safety_score"] = min(int(card["safety_score"]), 28)
+                card["risk_tier"] = "HIGH_RISK"
+
+        if source != "cached_fallback":
+            self._enrich_sparkline_ohlcv(card)
+
+        card["is_intercepted"] = True
+        card["clone_warning"] = clone_warning
+        card["clone_detail"] = clone_detail
+
+        result = {
+            "source": source,
+            "match_type": match_type,
+            "matched_query": target,
+            "clone_warning": clone_warning,
+            "clone_detail": clone_detail,
+            "card": card,
+            "attribution": "Market data & Clone Shield powered by CoinGecko & GeckoTerminal",
+        }
+        return self._cache_set(cache_key, result)

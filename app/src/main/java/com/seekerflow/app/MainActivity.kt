@@ -1,5 +1,6 @@
 package com.seekerflow.app
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -68,6 +69,7 @@ class MainActivity : ComponentActivity() {
 
         val overrideUrl = intent?.getStringExtra("api_base_url")
         viewModel.initIfNeeded(overrideUrl)
+        consumeShareIntent(intent)
 
         setContent {
             SeekerFlowTheme {
@@ -75,6 +77,22 @@ class MainActivity : ComponentActivity() {
                     viewModel = viewModel,
                     activityResultSender = activityResultSender,
                 )
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        consumeShareIntent(intent)
+    }
+
+    private fun consumeShareIntent(incoming: Intent?) {
+        if (incoming?.action == Intent.ACTION_SEND && incoming.type?.startsWith("text/") == true) {
+            val sharedText = incoming.getStringExtra(Intent.EXTRA_TEXT)?.trim()
+            incoming.removeExtra(Intent.EXTRA_TEXT)
+            if (!sharedText.isNullOrEmpty()) {
+                viewModel.interceptSharedText(sharedText)
             }
         }
     }
@@ -260,6 +278,7 @@ private fun SeekerFlowApp(
                     onPass = viewModel::passCurrentCard,
                     onSwipeIn = { viewModel.swipeInCurrentCard(activityResultSender) },
                     onRefresh = viewModel::loadDeck,
+                    onIntercept = viewModel::interceptSharedText,
                 )
                 AppTab.SWEEP_OUT -> SweepOutScreen(
                     state = state,

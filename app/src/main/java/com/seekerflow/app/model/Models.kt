@@ -24,6 +24,9 @@ data class PoolCard(
     val estImpactBps25: Double,
     val estImpactBps50: Double,
     val sparkline24h: List<Double>,
+    val isIntercepted: Boolean = false,
+    val cloneWarning: Boolean = false,
+    val cloneDetail: String = "",
 ) {
     fun impactForStake(stakeUsd: Double): Double = when {
         stakeUsd <= 12.0 -> estImpactBps10

@@ -3,6 +3,7 @@ __pycache__/
 .env
 .DS_Store
 .gradle/
+.kotlin/
 build/
 app/build/
 local.properties

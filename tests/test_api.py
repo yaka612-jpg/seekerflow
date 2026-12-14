@@ -8,6 +8,7 @@ import unittest
 import urllib.request
 
 from seekerflow_proxy.app import create_server
+from seekerflow_proxy.coingecko import parse_intercept_query
 from seekerflow_proxy.config import Config
 from seekerflow_proxy.quant import (
     SOL_ACCOUNT_RENT_SOL,
@@ -116,6 +117,20 @@ class TestSeekerFlowQuantAndTx(unittest.TestCase):
         self.assertGreater(len(verified["signature"]), 60)
         self.assertEqual(len(verified["receipt_sha256"]), 64)
 
+    def test_parse_intercept_query(self) -> None:
+        self.assertEqual(
+            parse_intercept_query("https://www.geckoterminal.com/solana/pools/58oQChx4yWmvKdwLLZzBi4ChoCc2fqCUWBkwMihLYQo2"),
+            ("pool", "58oQChx4yWmvKdwLLZzBi4ChoCc2fqCUWBkwMihLYQo2"),
+        )
+        self.assertEqual(
+            parse_intercept_query("Check this CA DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263 🚀"),
+            ("mint", "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263"),
+        )
+        self.assertEqual(
+            parse_intercept_query("Aping $BONK on Solana!"),
+            ("ticker", "BONK"),
+        )
+
 
 class TestSeekerFlowHttpApi(unittest.TestCase):
     @classmethod
@@ -194,6 +209,17 @@ class TestSeekerFlowHttpApi(unittest.TestCase):
         )
         self.assertIn("unsigned_tx_base64", built)
         self.assertEqual(built["action"], "SWIPE_IN")
+
+        intercepted = self._post(
+            "/api/intercept",
+            {"query": "Aping $BONK on Solana!"},
+        )
+        self.assertEqual(intercepted["match_type"], "ticker")
+        self.assertEqual(intercepted["matched_query"], "BONK")
+        self.assertIn("clone_warning", intercepted)
+        self.assertTrue(intercepted["card"]["is_intercepted"])
+        self.assertEqual(intercepted["card"]["symbol"].upper(), "BONK")
+        self.assertIn("safety_score", intercepted["card"])
 
 
 if __name__ == "__main__":

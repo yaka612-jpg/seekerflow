@@ -42,6 +42,7 @@ data class SeekerFlowUiState(
     val selectedSweepMints: Set<String> = emptySet(),
     val sweptMints: Set<String> = emptySet(),
     val isLoadingDeck: Boolean = false,
+    val isIntercepting: Boolean = false,
     val isScanning: Boolean = false,
     val isSigning: Boolean = false,
     val statusBanner: String? = null,
@@ -130,6 +131,40 @@ class SeekerFlowViewModel : ViewModel() {
                 uiState = uiState.copy(
                     isLoadingDeck = false,
                     statusBanner = "Deck fetch error: ${e.localizedMessage ?: "check network"}",
+                )
+            }
+        }
+    }
+
+    fun interceptSharedText(rawText: String) {
+        val clean = rawText.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            uiState = uiState.copy(
+                activeTab = AppTab.SWIPE_IN,
+                isIntercepting = true,
+                statusBanner = "🎯 Auditing shared Solana token via CoinGecko & Clone Shield...",
+            )
+            try {
+                val card = api.interceptQuery(clean)
+                val updatedDeck = listOf(card) + uiState.deckCards.filterNot {
+                    it.poolAddress == card.poolAddress || it.tokenMint == card.tokenMint
+                }
+                val banner = if (card.cloneWarning) {
+                    "⚠️ ${card.cloneDetail}"
+                } else {
+                    "🎯 Intercepted ${card.symbol} (${card.dex}) · Safety ${card.safetyScore}/100 — Swipe right to enter"
+                }
+                uiState = uiState.copy(
+                    isIntercepting = false,
+                    deckCards = updatedDeck,
+                    currentCardIndex = 0,
+                    statusBanner = banner,
+                )
+            } catch (e: Exception) {
+                uiState = uiState.copy(
+                    isIntercepting = false,
+                    statusBanner = "Intercept lookup failed: ${e.localizedMessage ?: "try a Solana CA or \$TICKER"}",
                 )
             }
         }
